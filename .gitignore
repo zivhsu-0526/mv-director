@@ -1,0 +1,20 @@
+# 歌詞（版權）不進 repo
+songs/*/lyrics.txt
+
+# 生成素材
+songs/*/keyframes/
+songs/*/clips/
+songs/*/loops/
+
+# 模型權重
+models/
+*.safetensors
+*.gguf
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
