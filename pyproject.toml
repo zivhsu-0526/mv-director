@@ -1,0 +1,51 @@
+[project]
+name = "mv-director"
+version = "0.1.0"
+description = "為 cover 樂團現場演出，用本機開源 AI 模型生成 4:3 無縫循環投影動畫"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "pyyaml>=6.0",
+    # 自帶 ffmpeg 執行檔；若系統已有 ffmpeg（PATH 或 MVD_FFMPEG）會優先使用
+    "imageio-ffmpeg>=0.5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+# ② 關鍵畫面：FLUX.1 [schnell]（diffusers）。Windows/Linux 走 CUDA wheel，Mac 走 PyPI（MPS）。
+gen = [
+    "torch>=2.7",
+    "diffusers>=0.33",
+    "transformers>=4.50",
+    "accelerate>=1.5",
+    "bitsandbytes>=0.45; sys_platform != 'darwin'",   # 4-bit 量化，8GB VRAM 需要
+    "sentencepiece>=0.2",
+    "protobuf>=4",
+    "huggingface_hub>=0.30",
+    "pillow>=10",
+]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128", marker = "sys_platform != 'darwin'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[project.scripts]
+mvd = "director.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["director"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = ["pytest>=8"]

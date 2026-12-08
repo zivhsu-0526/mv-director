@@ -18,3 +18,15 @@ __pycache__/
 
 # macOS
 .DS_Store
+
+# player
+player/setlist.json
+
+# Windows
+Thumbs.db
+
+# pytest
+.pytest_cache/
+
+# 打包帶去另一台機器的素材（內含歌詞與生成檔）
+songs/*.zip

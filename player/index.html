@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mv-director player</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; font-family: system-ui, "Noto Sans TC", sans-serif; }
+  body.show-cursor { cursor: default; }
+
+  /* 4:3 置中，四周黑邊 */
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; }
+  #frame { position: relative; width: min(100vw, 133.3333vh); height: min(100vh, 75vw); background: #000; }
+  #frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000;
+                 opacity: 0; transition: opacity var(--fade, 0.5s) ease; }
+  #frame video.live { opacity: 1; }
+
+  #black { position: fixed; inset: 0; background: #000; opacity: 0; transition: opacity 0.3s ease; pointer-events: none; }
+  #black.on { opacity: 1; }
+
+  #hud { position: fixed; left: 16px; top: 12px; padding: 8px 12px; border-radius: 6px;
+         background: rgba(0,0,0,0.55); color: #ddd; font-size: 14px; line-height: 1.5;
+         opacity: 0; transition: opacity 0.3s; pointer-events: none; max-width: calc(100vw - 32px); }
+  #hud.on { opacity: 1; }
+  #hud b { color: #fff; font-size: 18px; }
+  #hud .dim { color: #999; }
+  #hud .keys { margin-top: 6px; color: #888; font-size: 12px; }
+
+  #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
+         color: #ccc; padding: 24px; font-size: 16px; line-height: 1.7; background: #000; }
+  #msg.on { display: flex; }
+  #msg code { color: #fff; background: #222; padding: 2px 6px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="frame">
+  <video id="v0" muted playsinline preload="auto"></video>
+  <video id="v1" muted playsinline preload="auto"></video>
+</div></div>
+<div id="black"></div>
+<div id="hud"></div>
+<div id="msg"></div>
+
+<script>
+(() => {
+  const FADE_MS = 500;              // 段落間交叉淡化
+  const HUD_HINT_MS = 4000;         // 開場提示顯示時間
+  const $ = (id) => document.getElementById(id);
+  const vids = [$("v0"), $("v1")];
+  const hud = $("hud"), black = $("black"), msg = $("msg");
+
+  const st = {
+    setlist: null,
+    song: 0, section: 0,
+    live: -1,                 // 目前顯示中的 video index（-1 = 尚未開始）
+    black: false,
+    hudOn: false,
+    hudTimer: null,
+    switching: false,
+  };
+
+  // ---------- setlist ----------
+  async function init() {
+    document.documentElement.style.setProperty("--fade", FADE_MS + "ms");
+    try {
+      const r = await fetch("setlist.json", { cache: "no-store" });
+      if (!r.ok) throw new Error(r.status + " " + r.statusText);
+      st.setlist = await r.json();
+    } catch (e) {
+      showMsg(`無法讀取 <code>setlist.json</code>（${e.message}）。<br>
+               請在 repo 根目錄執行 <code>mvd play</code>，它會產生歌單並以本機伺服器開啟這個頁面。`);
+      return;
+    }
+    if (!st.setlist.songs || !st.setlist.songs.length) {
+      showMsg("歌單是空的：還沒有任何 loop 檔。<br>先執行 <code>mvd fake &lt;song&gt;</code> 與 <code>mvd loop &lt;song&gt;</code>，再 <code>mvd setlist</code>。");
+      return;
+    }
+    const q = new URLSearchParams(location.search);
+    if (q.get("song")) {
+      const i = st.setlist.songs.findIndex(s => s.id === q.get("song"));
+      if (i >= 0) st.song = i;
+    }
+    show(st.song, 0);
+    flashHud(HUD_HINT_MS);
+  }
+
+  function showMsg(html) { msg.innerHTML = html; msg.classList.add("on"); document.body.classList.add("show-cursor"); }
+
+  const songs = () => st.setlist.songs;
+  const curSong = () => songs()[st.song];
+  const entry = (si, ci) => songs()[si].sections[ci];
+  const sameSrc = (video, file) => video.src === new URL(file, location.href).href;
+
+  // ---------- 切換 ----------
+  function show(si, ci) {
+    const e = entry(si, ci);
+    if (!e) return;
+    const nextIdx = st.live < 0 ? 0 : 1 - st.live;
+    const next = vids[nextIdx], cur = st.live >= 0 ? vids[st.live] : null;
+    st.song = si; st.section = ci; st.switching = true;
+    updateHud();
+
+    if (!sameSrc(next, e.file)) { next.src = e.file; next.load(); }
+    next.loop = true; next.muted = true;
+
+    const go = () => {
+      next.currentTime = 0;
+      next.play().catch(() => {});
+      next.classList.add("live");
+      if (cur) {
+        cur.classList.remove("live");
+        setTimeout(() => { if (!cur.classList.contains("live")) cur.pause(); }, FADE_MS + 50);
+      }
+      st.live = nextIdx;
+      st.switching = false;
+      preloadNext();
+    };
+    if (next.readyState >= 3) go();
+    else next.addEventListener("canplay", go, { once: true });
+  }
+
+  // 把「下一段」預先載到閒置的 video，切換時不會黑一下
+  function preloadNext() {
+    const idle = vids[1 - st.live];
+    const n = nextPos();
+    if (!n) return;
+    const e = entry(n.si, n.ci);
+    if (!sameSrc(idle, e.file)) { idle.src = e.file; idle.load(); }
+  }
+
+  function nextPos() {
+    const s = curSong();
+    if (st.section + 1 < s.sections.length) return { si: st.song, ci: st.section + 1 };
+    if (st.song + 1 < songs().length) return { si: st.song + 1, ci: 0 };
+    return null;
+  }
+
+  function nextSection() {
+    const s = curSong();
+    if (st.section + 1 < s.sections.length) show(st.song, st.section + 1);
+    // 最後一段：停在原地持續循環（換歌請按 N），避免誤按跳到下一首
+  }
+  function prevSection() { if (st.section > 0) show(st.song, st.section - 1); }
+  function jumpSection(n) { if (n < curSong().sections.length) show(st.song, n); }
+  function nextSong() { if (st.song + 1 < songs().length) show(st.song + 1, 0); }
+  function prevSong() { if (st.song > 0) show(st.song - 1, 0); }
+
+  function toggleBlack() { st.black = !st.black; black.classList.toggle("on", st.black); updateHud(); }
+  function toggleHud() { st.hudOn = !st.hudOn; clearTimeout(st.hudTimer); hud.classList.toggle("on", st.hudOn); }
+  function flashHud(ms) {
+    if (st.hudOn) return;
+    hud.classList.add("on");
+    clearTimeout(st.hudTimer);
+    st.hudTimer = setTimeout(() => { if (!st.hudOn) hud.classList.remove("on"); }, ms);
+  }
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {});
+  }
+
+  function updateHud() {
+    if (!st.setlist) return;
+    const s = curSong(), e = s.sections[st.section], n = nextPos();
+    const nextLabel = n ? (n.si === st.song ? entry(n.si, n.ci).name : `下一首《${songs()[n.si].title}》`) : "（歌單結束）";
+    hud.innerHTML = `
+      <div><b>${esc(s.title)}</b> <span class="dim">${esc(s.artist || "")}</span></div>
+      <div>${st.section + 1}/${s.sections.length} <b>${esc(e.name)}</b> <span class="dim">→ ${esc(nextLabel)}</span>${st.black ? ' <span style="color:#f66">■ 黑畫面</span>' : ""}</div>
+      <div class="keys">Space/→ 下一段 · ← 上一段 · 1–9 跳段 · N/P 下/上一首 · B 黑畫面 · H 資訊 · F 全螢幕</div>`;
+  }
+  const esc = (t) => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // ---------- 鍵盤 ----------
+  document.addEventListener("keydown", (ev) => {
+    if (!st.setlist || ev.repeat) return;
+    const k = ev.key;
+    const handled = true;
+    switch (k) {
+      case " ": case "ArrowRight": case "PageDown": nextSection(); break;
+      case "ArrowLeft": case "PageUp": prevSection(); break;
+      case "n": case "N": nextSong(); break;
+      case "p": case "P": prevSong(); break;
+      case "b": case "B": case ".": toggleBlack(); break;
+      case "h": case "H": toggleHud(); break;
+      case "f": case "F": toggleFullscreen(); break;
+      case "Home": show(st.song, 0); break;
+      default:
+        if (k >= "1" && k <= "9") jumpSection(Number(k) - 1);
+        else return;
+    }
+    if (handled) ev.preventDefault();
+  });
+
+  // 滑鼠動一下就短暫顯示游標與 HUD，方便操作者確認狀態
+  let cursorTimer = null;
+  document.addEventListener("mousemove", () => {
+    document.body.classList.add("show-cursor");
+    clearTimeout(cursorTimer);
+    cursorTimer = setTimeout(() => { if (!msg.classList.contains("on")) document.body.classList.remove("show-cursor"); }, 2000);
+  });
+
+  // 影片若因任何原因停住，確保持續循環
+  vids.forEach(v => v.addEventListener("ended", () => { if (v.classList.contains("live")) { v.currentTime = 0; v.play().catch(() => {}); } }));
+  vids.forEach(v => v.addEventListener("error", () => {
+    if (v.classList.contains("live") || st.switching) flashHud(6000);
+    console.error("video error", v.src, v.error);
+  }));
+
+  init();
+})();
+</script>
+</body>
+</html>

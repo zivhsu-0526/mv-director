@@ -13,7 +13,9 @@ mv-director/
 │   └── loop.py              # ④ ffmpeg 無縫 loop、放大、輸出
 ├── player/                  # ⑤ 現場播放器（純靜態網頁，可離線）
 │   ├── index.html
-│   └── setlist.json         # 演出歌單 → 每首歌的段落 loop 檔
+│   └── setlist.json         # 演出歌單 → 每首歌的段落 loop 檔（mvd setlist 產生）[gitignore]
+├── tests/                   # pytest；含實際呼叫 ffmpeg 的 loop 整合測試
+├── pyproject.toml           # uv / pip 安裝，提供 `mvd` 指令
 ├── songs/
 │   └── feifei/              # 一首歌一個資料夾（以《廢廢》為例）
 │       ├── song.yaml        # 手寫：風格、段落結構、輸出規格        [commit]
@@ -27,6 +29,8 @@ mv-director/
 ```
 
 設計原則：
+- **先自動出一版，人再決定改不改。** 任何階段都不停下來等人挑選：`selected_keyframe` 留空時管線用第一張候選，
+  `mvd build` 一路跑到 loop 與歌單。看完成品覺得哪段不對，再 `mvd pick` 或改 storyboard，對那一段 `--force` 重跑。
 - **每個階段只讀上一階段的輸出、寫自己的資料夾**，可以單獨重跑某一段（例如只重做「副歌」）。
 - **已存在的輸出預設不覆蓋**，要加 `--force` 才重新生成，避免誤刪挑好的素材。
 - 大檔案（圖、影片、模型）一律不進 git；可重現的設定（song.yaml、storyboard.yaml、seed）才進 git。
@@ -73,9 +77,13 @@ sections:
     motion_prompt: "鏡頭與動態，例如 slow push-in, drifting particles"
     clip_seconds: 6
     loop_mode: crossfade     # crossfade | pingpong | none
+    crossfade_seconds: 1.0   # crossfade 模式的交疊長度，須小於 clip_seconds 的一半
     seed: 12345
     selected_keyframe: null  # ② 挑選後填入檔名
 ```
+
+storyboard.yaml 不存在時，④ 會用每段的預設值（crossfade、6 秒、交疊 1 秒），所以可以先用假素材跑通 ④⑤。
+沒列在 storyboard 裡的段落同樣用預設值。
 
 ## 各階段說明
 
@@ -90,19 +98,30 @@ sections:
 - 直接用 4:3 比例生成，避免事後裁切。
 
 ### ③ 動態化 animate
-- 模型：LTX-2.3 / 2.5 image-to-video，Mac 上以 MLX 版本執行（候選：`Blaizzy/mlx-video`、`dgrauet/ltx-2-mlx`、Lightricks 官方 LTX Desktop，待實測比較）。
-- 輸入選定的關鍵畫面＋`motion_prompt`，輸出 `clip_seconds` 長的片段。
-- 注意：Apple Silicon 的 Metal 不支援 FP8 權重，要用 BF16 或專門的 MLX 量化版本。
-- 待研究：LTX 的多關鍵幀條件（首幀＝尾幀），可能直接生成天然循環的片段。
+- **第一版後端（Windows / 8GB VRAM）**：LTX-Video 2B 0.9.8 distilled，diffusers `LTXConditionPipeline`，
+  transformer 與 VAE 從官方單檔載入，T5-XXL 重用 FLUX 的 NF4 量化版（兩者是同一個編碼器）。
+  8 步、CFG=1，幀數需為 8k+1（6 秒 @ 24fps → 145 幀），長寬為 32 的倍數。
+- **升級版**：LTX-2.3 / 2.5（22B）。bf16 transformer 43GB、文字編碼器是 Gemma，8GB VRAM 加 32GB RAM 的機器放不下。
+  Mac 上以 MLX 版本執行（候選：`Blaizzy/mlx-video`、`dgrauet/ltx-2-mlx`、Lightricks 官方 LTX Desktop，待實測比較）。
+  Apple Silicon 的 Metal 不支援 FP8 權重，要用 BF16 或專門的 MLX 量化版本。
+- 輸入：`selected_keyframe`（空則用第一張候選）＋ `image_prompt`、`motion_prompt`、`visual_style` 合成的 prompt。
+- `seamless: true`（或 `--seamless`）：尾幀條件也用同一張關鍵畫面，片段頭尾相同，④ 可用 `loop_mode: none`。
+- 每段輸出 `clips/<section>.mp4` 與同名 `.json`（seed、步數、解析度、prompt），可重現。
 
 ### ④ 循環化 loop
-- `crossfade`：把片段尾端 N 秒與開頭交疊淡接，適合大部分畫面。
-- `pingpong`：正播＋倒播，適合緩慢、無明確方向的動態（煙、光、水）。
-- 放大到 `final_size`，輸出 H.264（`yuv420p`，`-movflags +faststart`），確保任何電腦或瀏覽器都能順播。
+- `crossfade`：取片段 [X, D) 當主體，把開頭 X 秒疊在尾端淡接（ffmpeg `xfade`）。輸出長度 D − X，
+  首尾都是原片 t≈X 的畫面，循環無接縫。適合大部分畫面。
+- `pingpong`：正播＋倒播（去掉折返點與接點各一幀），輸出長度 ≈ 2D。適合緩慢、無明確方向的動態（煙、光、水）。
+- `none`：只放大、重新編碼。
+- 放大到 `final_size`（lanczos），輸出 H.264（`crf 16`、`yuv420p`、GOP = fps、`-movflags +faststart`），確保任何電腦或瀏覽器都能順播。
+- ffmpeg 尋找順序：`MVD_FFMPEG` → PATH → `imageio-ffmpeg` 自帶執行檔；沒有 ffprobe 時改解析 `ffmpeg -i` 的輸出。
 
 ### ⑤ 現場播放 player
-- 單一 HTML 檔，離線可用，讀 `setlist.json`。
-- 操作：`空白鍵`／`→` 下一段、`←` 上一段、`B` 全黑、`1–9` 跳段、`N` 下一首歌。
+- 單一 HTML 檔，離線可用，讀 `setlist.json`。瀏覽器不允許 `file://` 下 fetch，所以用 `mvd play`
+  從 repo 根目錄起一個本機 HTTP 伺服器（支援 Range request，`<video>` 才能順利 seek / loop）並自動開瀏覽器。
+- 兩個 `<video>` 交替：一個播放中，另一個預先載入下一段；切換時做 0.5 秒交叉淡化。
+- 操作：`空白鍵`／`→` 下一段、`←` 上一段、`B` 全黑、`1–9` 跳段、`N`／`P` 下／上一首歌、`H` 顯示資訊、`F` 全螢幕。
+- 到一首歌的最後一段時按下一段不會自動跳到下一首（避免誤按），要換歌按 `N`。
 - 目前段落持續循環，直到手動切換；段落間短暫交叉淡化。
 - 預先載入下一段，避免切換時出現黑畫面。
 - 4:3 置中、四周黑邊，直接接投影機延伸螢幕全螢幕播放。

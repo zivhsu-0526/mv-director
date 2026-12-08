@@ -1,0 +1,47 @@
+# 《廢廢》麋先生（cover）
+# 段落依歌詞結構排：主歌 → 導歌 → 副歌 ×2，歌詞沒有獨立橋段。
+# bridge 保留給 cover 版可能加的間奏／solo；若樂團不加就刪掉。各段長度等樂團提供（TODO Phase 1）。
+
+id: feifei
+title: 廢廢
+artist: 麋先生（cover）
+style: |
+  【提案 v0.1，待樂團確認】
+  一個人的生活空間與城市，但畫面不出現臉。寫實攝影感、35mm 膠片顆粒、低飽和。
+  清晨到黃昏的暖光（奶油黃、暖橘）配灰藍陰影。整體偏亮，投影機暗部會糊掉。
+  主歌收（室內小景、慢）、副歌放（天空、戶外、大面積暖色）、橋段最暗、最後副歌最亮。
+  動態一律很慢：飄、晃、慢推，符合「慢節奏看世界」也方便做 loop。
+output:
+  aspect: "4:3"
+  gen_size: [1024, 768]      # ② 關鍵畫面解析度（長寬需為 32 的倍數）
+  animate_size: [768, 576]   # ③ 影片生成解析度：8GB VRAM 上 1024×768 要 700 秒且貼著上限，768×576 約 215 秒
+  final_size: [1440, 1080]   # ④ 播放檔解析度（由 ③ 放大）
+  fps: 24
+sections:
+  - id: intro
+    name: 前奏
+    lyrics_ref: null
+  - id: verse1
+    name: 主歌 1
+    lyrics_ref: verse1        # 慢動作旁觀世界、日常窒息點杯酒、偏向枕頭、睡醒再說
+  - id: prechorus1
+    name: 導歌 1
+    lyrics_ref: prechorus     # 廢物回收、廢話冷落、廢墟好朋友、廢人漫步
+  - id: chorus1
+    name: 副歌 1
+    lyrics_ref: chorus        # Four five six、不勉強自己、鬼臉面具、不必正向積極、廢是種生活練習
+  - id: verse2
+    name: 主歌 2
+    lyrics_ref: verse2        # 強者猛獸、安份的人啃樹頭、我是緩慢的稀有品種
+  - id: prechorus2
+    name: 導歌 2
+    lyrics_ref: prechorus
+  - id: chorus2
+    name: 副歌 2
+    lyrics_ref: chorus
+  - id: bridge
+    name: 間奏（cover 版若有）
+    lyrics_ref: null
+  - id: outro
+    name: 尾奏
+    lyrics_ref: null
