@@ -5,7 +5,7 @@
 - CUDA（例如 RTX 4060 Ti 8GB）：transformer 與 T5 用 bitsandbytes NF4 4-bit 量化 + CPU offload。
   第一次載入會把量化後的權重另存到 models/flux-schnell-nf4/，之後載入快很多。
 - Apple Silicon：走 MPS、bf16 全精度（需要 24GB 以上統一記憶體；更省的 mflux 方案見 TODO）。
-- 輸出：songs/<id>/keyframes/<section>/<seed>.png ＋ 同名 .json（prompt、參數），
+- 輸出：songs/<歌曲名字>/keyframes/<section>/<seed>.png ＋ 同名 .json（prompt、參數），
   以及 _contact.jpg 縮圖總表方便挑選。挑好後用 `mvd pick` 寫回 storyboard.yaml。
 """
 
@@ -61,6 +61,7 @@ class Flux:
         self.log = log
         self.pipe = None
         self.device = None
+        self._embeds = None   # (提示詞, prompt_embeds, pooled_prompt_embeds)
 
     def load(self):
         if self.pipe is not None:
@@ -92,28 +93,31 @@ class Flux:
 
         local = models_dir(self.root) / "flux-schnell-nf4"
         t0 = time.time()
-        if (local / "transformer").is_dir() and (local / "text_encoder_2").is_dir():
-            self.log(f"載入已量化的權重 {local} …")
-            transformer = FluxTransformer2DModel.from_pretrained(local / "transformer", torch_dtype=torch.bfloat16)
-            text_encoder_2 = T5EncoderModel.from_pretrained(local / "text_encoder_2", torch_dtype=torch.bfloat16)
+        # transformer 用 NF4 + double quant：一般 NF4 每 64 個權重存一個 float32 的縮放值，12B 參數就是 0.7GB；
+        # double quant 把它再壓成 8-bit，顯存少約 0.5GB。8GB 的卡扣掉桌面佔用後只剩 7GB 左右，
+        # 差這 0.5GB 就會溢到系統記憶體，每步從 1 秒變成 5～40 秒。舊的 transformer/（沒有 double quant）不再使用。
+        tf_dir, t5_dir = local / "transformer-dq", local / "text_encoder_2"
+        if tf_dir.is_dir():
+            self.log(f"載入已量化的 transformer {tf_dir} …")
+            transformer = FluxTransformer2DModel.from_pretrained(tf_dir, torch_dtype=torch.bfloat16)
         else:
             self.log(f"第一次載入：從 {MODEL_ID} 讀 bf16 權重並量化成 NF4（需要幾分鐘）…")
             # disable_mmap：Windows 會把 mmap 的整個檔案算進 commit 額度，10GB 的分片會撞到
             # 「分頁檔太小」(os error 1455)；直接讀進 RAM 比較穩。
             transformer = FluxTransformer2DModel.from_pretrained(
                 MODEL_ID, subfolder="transformer", torch_dtype=torch.bfloat16, disable_mmap=True,
-                quantization_config=DiffBnb(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16),
+                quantization_config=DiffBnb(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
+                                            bnb_4bit_compute_dtype=torch.bfloat16),
             )
+            self._save_quantized(transformer, tf_dir)
+        if t5_dir.is_dir():
+            text_encoder_2 = T5EncoderModel.from_pretrained(t5_dir, torch_dtype=torch.bfloat16)
+        else:
             text_encoder_2 = T5EncoderModel.from_pretrained(
                 MODEL_ID, subfolder="text_encoder_2", torch_dtype=torch.bfloat16,
                 quantization_config=TfBnb(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16),
             )
-            try:
-                transformer.save_pretrained(local / "transformer")
-                text_encoder_2.save_pretrained(local / "text_encoder_2")
-                self.log(f"量化權重已存到 {local}，下次載入會快很多")
-            except Exception as e:  # noqa: BLE001
-                self.log(f"（無法儲存量化權重，下次會重新量化：{e}）")
+            self._save_quantized(text_encoder_2, t5_dir)
 
         pipe = FluxPipeline.from_pretrained(
             MODEL_ID, transformer=transformer, text_encoder_2=text_encoder_2, torch_dtype=torch.bfloat16,
@@ -125,6 +129,13 @@ class Flux:
         self.log(f"pipeline 就緒（{time.time() - t0:.0f}s）")
         return pipe
 
+    def _save_quantized(self, model, dst: Path) -> None:
+        try:
+            model.save_pretrained(dst)
+            self.log(f"量化權重已存到 {dst}，下次載入會快很多")
+        except Exception as e:  # noqa: BLE001
+            self.log(f"（無法儲存量化權重，下次會重新量化：{e}）")
+
     def generate(self, prompt: str, size: tuple[int, int], seed: int, clip_prompt: str | None = None):
         """clip_prompt：給 CLIP（上限 77 token）的短版；完整 prompt 給 T5（256 token）。"""
         import torch
@@ -132,12 +143,19 @@ class Flux:
         pipe = self.load()
         w, h = size
         gen = torch.Generator("cpu").manual_seed(seed)
+        # 同一段的幾張候選用同一組提示詞：文字編碼只做一次，不必每張都把 T5（3.8GB）搬上顯卡再搬走
+        key = (clip_prompt or prompt, prompt)
+        if self._embeds is None or self._embeds[0] != key:
+            with torch.no_grad():
+                pe, ppe, _ = pipe.encode_prompt(prompt=key[0], prompt_2=key[1], max_sequence_length=MAX_SEQ_LEN,
+                                                device=pipe._execution_device)
+            self._embeds = (key, pe, ppe)
+        _, pe, ppe = self._embeds
         if self.device == "cuda":
             torch.cuda.reset_peak_memory_stats()
         out = pipe(
-            prompt=clip_prompt or prompt, prompt_2=prompt, width=w, height=h,
-            num_inference_steps=STEPS, guidance_scale=GUIDANCE, max_sequence_length=MAX_SEQ_LEN,
-            generator=gen,
+            prompt_embeds=pe, pooled_prompt_embeds=ppe, width=w, height=h,
+            num_inference_steps=STEPS, guidance_scale=GUIDANCE, generator=gen,
         )
         if self.device == "cuda":
             self.log(f"    VRAM 峰值 {torch.cuda.max_memory_allocated() / 2**30:.2f}GB（保留 {torch.cuda.max_memory_reserved() / 2**30:.2f}GB）")

@@ -1,0 +1,323 @@
+# storyboard.yaml 範例：每一段要畫什麼、怎麼動。
+# 不使用 Claude Code 時，把這個檔和 song.yaml 複製到 songs/<歌曲 id>/ 後自己改寫。
+#
+# global（整首歌共用）
+#   visual_style  每一段提示詞後面都會加上的畫風描述（英文）
+#   negative      不要出現的東西（英文）
+#   palette       色票，備忘用
+#
+# sections（每段一筆，id 要和 song.yaml 的段落一一對應）
+#   image_prompt   關鍵畫面的提示詞，必須用英文。寫看得見的東西：場景、物件、光線、鏡位。
+#                  要真實就不要放人；一定要放時只寫背影或沒有頭的局部特寫
+#   motion_prompt  畫面怎麼動，必須用英文。動作越少越穩，例如 "Locked-off camera, ..." 或 "Very slow push-in ..."
+#   clip_seconds   動畫素材長度，維持 6
+#   loop_mode      現場播放器的循環方式：pingpong（正放再倒放，適合來回的動作）、
+#                  crossfade（頭尾交疊，適合雨、雪這種單向的動作）、none（素材本身已可循環）
+#   crossfade_seconds  crossfade 的交疊秒數
+#   seed           固定數字讓結果可以重現；想換一批圖就改掉它
+#   seamless       true = 動畫的第一格和最後一格都鎖定在關鍵畫面，畫面最穩；有人物的段落請設 true
+#
+# 不用寫 selected_keyframe：出圖後用 `mvd pick` 挑選時會自動寫入，沒挑的段落用第一張候選。
+global:
+  visual_style: >-
+    cinematic 35mm film still, muted naturalistic palette, soft diffused overcast light,
+    gentle atmospheric haze, subtle film grain, quiet melancholic mood
+  negative: "text, letters, words, typography, watermark, logo, subtitles, human face, portrait, front view, deformed hands, fast motion, flicker, strobe"
+  palette: ["#1F4D3A", "#3FA66B", "#5B6B7A", "#C9B37A", "#E8ECEB", "#F2B35E", "#14213D"]
+sections:
+  # ───────── 第一幕 恆溫─────────
+  - id: s01-lantern
+    # 前奏：清晨，灰色野地中央的玻璃溫室，從遠處看像一盞安靜的燈。偏暗冷色，溫室是唯一亮點。
+    image_prompt: >-
+      Extreme wide shot of a small glass greenhouse standing alone in the middle of a vast flat grey
+      field at dawn, placed in the upper third of the frame, glowing faintly pale green from within
+      like a quiet lantern, low mist over dry grass, heavy overcast grey-blue sky, dim cold light,
+      empty dark grass in the foreground.
+    motion_prompt: >-
+      Very slow push-in toward the distant greenhouse, low mist drifting sideways across the field,
+      grass barely swaying, the glow stays steady.
+    clip_seconds: 6
+    loop_mode: pingpong
+    crossfade_seconds: 1.0
+    seed: 1208
+    seamless: false
+
+  - id: s04-fogged-glass
+    # 主歌一後半：B 隔著起霧的玻璃看外面 → 改拍 B 看出去的那片玻璃：一小塊被手抹開的清晰處、旁邊一張空凳子。
+    image_prompt: >-
+      View from inside a greenhouse through a large pane of fogged glass, condensation blurring a
+      grey windswept field beyond into soft shapes, one small hand-wiped clear patch in the upper
+      left of the pane, dark green leaves framing both sides, an empty wooden stool beside the
+      glass at the right, dim cool green interior light, pale grey glow through the misted glass.
+    motion_prompt: >-
+      Locked-off camera, condensation slowly thickening on the glass, blurred grass shapes swaying
+      faintly beyond, leaves barely moving.
+    clip_seconds: 6
+    loop_mode: pingpong
+    crossfade_seconds: 1.0
+    seed: 1208
+    seamless: false
+
+  # ───────── 第二幕 裂縫─────────
+  - id: s06-frost
+    # 預副歌：冷風從縫裡灌進來，靠近裂縫的幾片葉子結了一層薄霜。
+    image_prompt: >-
+      Macro close-up of broad green leaves beside a cracked greenhouse pane at night, a thin layer
+      of white frost crystals spreading over the leaf edges nearest the glass, the frosted leaves
+      in the upper left of the frame, cold blue moonlight rim-lighting the crystals, the rest of
+      the foliage saturated dark green, soft dark background, shallow focus, sparkling highlights.
+    motion_prompt: >-
+      Locked-off macro shot, frosted leaves quivering very gently in a cold draught, tiny ice
+      crystals glinting softly in the moonlight.
+    clip_seconds: 6
+    loop_mode: pingpong
+    crossfade_seconds: 1.0
+    seed: 1208
+    seamless: false
+
+  - id: s07-tape
+    # 預副歌：B 拿膠帶把裂縫仔細貼好 → 改拍貼好的膠帶，和留在台邊的膠帶捲與剪刀。之後硬切進回憶。
+    image_prompt: >-
+      Close view of a cracked greenhouse pane at night neatly covered with several strips of pale
+      masking tape, the taped crack in the upper right of the frame, a roll of tape and a pair of
+      scissors left on the edge of a wooden bench at the left, dark green leaves around, dim cold
+      blue light from outside, a small warm work lamp softly outlining the tape.
+    motion_prompt: >-
+      Locked-off camera, the tape edges lifting almost imperceptibly in a faint draught, warm lamp
+      glow steady, leaves barely stirring.
+    clip_seconds: 6
+    loop_mode: pingpong
+    crossfade_seconds: 1.0
+    seed: 1208
+    seamless: false
+
+  - id: s08-memory
+    # 副歌一：Super 8 質感的記憶，同一片野地的盛夏，兩個孩子迎風奔跑 → 改拍兩只並排的紙風箏，四周沒有玻璃。
+    image_prompt: >-
+      Grainy Super 8 home movie frame of a wide open summer field under a blue sky, tall green
+      grass leaning in a warm wind, two small paper kites flying side by side high in the upper
+      half of the frame, their thin strings trailing down toward the grass, open empty horizon,
+      warm faded sunlit colours, soft vignette, gentle light leaks, nostalgic haze.
+    motion_prompt: >-
+      Gentle handheld drift, the two kites swaying side by side in the wind, long grass rolling in
+      slow waves, warm sunlight glowing.
+    clip_seconds: 6
+    loop_mode: pingpong
+    crossfade_seconds: 1.0
+    seed: 1208
+    seamless: false
+
+  - id: s09-rain-roof
+    # 副歌一：切回現在，兩人躺在地上看玻璃屋頂，外面大雨、一滴也落不到身上 → 拍他們看到的屋頂（主觀視角）。
+    image_prompt: >-
+      Low-angle view looking straight up at the pitched glass roof of a greenhouse during heavy
+      rain at dusk, steel roof bars converging toward the ridge in the upper centre, rainwater
+      streaming and rippling over the outside of the panes, dark grey-blue storm sky above, tips of
+      saturated green leaves reaching in from both sides, dim interior with bright wet highlights
+      on the glass.
+    motion_prompt: >-
+      Locked-off camera looking up, rain streaming steadily down the outside of the glass roof,
+      water ripples sliding along the panes, the leaves below dry and still.
+    clip_seconds: 6
+    loop_mode: crossfade
+    crossfade_seconds: 1.5
+    seed: 1208
+    seamless: false
+
+  - id: s10-condensation
+    # B 段：玻璃內側的水氣凝結、滑落、被風扇吹乾、又重新凝結（一風乾又被滲透）。
+    image_prompt: >-
+      Macro close-up of the inside of a greenhouse window covered in condensation, large water
+      droplets gathering and running down in thin clear trails through the fog, blurred dark green
+      foliage and grey-blue evening light behind the glass, the brightest droplets in the upper
+      half of the frame, a softly blurred ventilation fan in the upper right corner, cold dim
+      light, glistening highlights.
+    motion_prompt: >-
+      Locked-off macro shot, droplets slowly swelling and sliding down the fogged glass leaving
+      clear trails, mist softly re-forming behind them.
+    clip_seconds: 6
+    loop_mode: crossfade
+    crossfade_seconds: 1.5
+    seed: 1208
+    seamless: false
+
+  # ───────── 第三幕 季節在外面─────────
+  - id: s12-autumn
+    # 間奏延時（一）：固定大遠景，野地轉成秋天的枯黃，溫室裡仍是同一片綠。和 s13 同構圖，靠溶接表現時間流逝。
+    image_prompt: >-
+      Fixed extreme wide shot of a glass greenhouse standing in the middle of a flat field in late
+      autumn, the grass around it turned dry yellow and brown, bare distant trees on the horizon,
+      the greenhouse in the upper third of the frame still filled with the same vivid saturated
+      green, heavy grey overcast sky, dim flat light, the glass faintly glowing green.
+    motion_prompt: >-
+      Locked-off camera, dry yellow grass swaying slowly in the wind, clouds drifting across the
+      grey sky, the green greenhouse perfectly unchanged.
+    clip_seconds: 6
+    loop_mode: pingpong
+    crossfade_seconds: 1.0
+    seed: 1208
+    seamless: false
+
+  - id: s13-first-snow
+    # 間奏延時（二）：同一個機位，野地覆上初雪，溫室裡一點都沒變。全片最安靜、最不安的畫面。
+    image_prompt: >-
+      Fixed extreme wide shot of a glass greenhouse standing in the middle of a flat field in early
+      winter, the ground around it covered in a thin layer of first snow, bare distant trees on the
+      horizon, the greenhouse in the upper third of the frame still filled with the same vivid
+      saturated green, heavy grey-white sky, dim cold blue light, the glass faintly glowing green.
+    motion_prompt: >-
+      Locked-off camera, sparse snowflakes drifting slowly down over the white field, the green
+      greenhouse perfectly still and unchanged.
+    clip_seconds: 6
+    loop_mode: crossfade
+    crossfade_seconds: 1.5
+    seed: 1208
+    seamless: false
+
+  # ───────── 第四幕 看著裂縫─────────
+  - id: s14-peeling-tape
+    # 預副歌二：膠帶已經翹起，裂縫比之前更長，這次沒有人去補。
+    image_prompt: >-
+      Close view of a greenhouse pane in grey winter daylight, old masking tape curling and peeling
+      away from a long crack that now runs across the whole pane and into the next one, the crack
+      in the upper half of the frame, pale snowy field visible beyond the glass, frost-edged green
+      leaves at the left, dim cold grey-blue light, a bright edge along the crack.
+    motion_prompt: >-
+      Very slow push-in, the loose tape ends fluttering gently in the cold draught, frosted leaves
+      trembling slightly beside the crack.
+    clip_seconds: 6
+    loop_mode: pingpong
+    crossfade_seconds: 1.0
+    seed: 1208
+    seamless: false
+
+  - id: s17-wilting
+    # 副歌二：寒氣進來，有些植物開始枯萎；死掉的被輕輕放下。綠色開始褪掉飽和度。
+    image_prompt: >-
+      Greenhouse bench in cold pale winter light, a row of terracotta pots with wilted, browned and
+      drooping plants set gently down along the left side of the frame, limp leaves hanging over
+      the rims, a few fallen leaves on the wooden boards, clear glass wall behind showing a soft
+      white snowfield, muted grey-green tones losing their saturation, soft highlights on the pot
+      rims.
+    motion_prompt: >-
+      Slow sideways drift along the bench, withered leaves swaying faintly in the cold moving air,
+      soft pale light steady.
+    clip_seconds: 6
+    loop_mode: pingpong
+    crossfade_seconds: 1.0
+    seed: 1208
+    seamless: false
+
+  - id: s18-gathered
+    # 副歌二：兩人沒有去救每一盆，只把還活著的移到一起 → 聚在一起的幾盆綠，桌邊並排兩雙園藝手套。
+    image_prompt: >-
+      A small cluster of surviving green potted plants gathered close together on a wooden
+      greenhouse table in the upper centre of the frame, two pairs of worn gardening gloves laid
+      side by side on the table edge at the right, empty bare benches around them, cold pale grey
+      daylight from the glass roof, the living leaves the only saturated green in a muted grey
+      room.
+    motion_prompt: >-
+      Very slow push-in toward the gathered plants, green leaves stirring gently in fresh cold air,
+      soft daylight steady.
+    clip_seconds: 6
+    loop_mode: pingpong
+    crossfade_seconds: 1.0
+    seed: 1208
+    seamless: false
+
+  - id: s19-skylight-snow
+    # 副歌二：拉開屋頂天窗，第一片雪落進溫室，在光裡慢慢飄下。全片第一次提亮。
+    image_prompt: >-
+      Low-angle view inside a greenhouse looking up at an open roof vent window in the upper centre
+      of the frame, bright white winter sky beyond, the first snowflakes drifting down through the
+      opening in a wide shaft of soft bright light, steel roof bars and glass panes around it,
+      green leaf tips at the lower corners, luminous pale air, bright airy exposure.
+    motion_prompt: >-
+      Locked-off camera looking up, snowflakes floating slowly down through the open vent in the
+      shaft of light, turning gently in the air.
+    clip_seconds: 6
+    loop_mode: crossfade
+    crossfade_seconds: 1.5
+    seed: 1208
+    seamless: false
+
+  - id: s20-glass-clearing
+    # B 段：空氣流通後玻璃上的霧不再凝結，玻璃一點一點變清，外面的世界第一次清楚地出現。
+    image_prompt: >-
+      View through a tall greenhouse glass wall as the fog clears from the panes, the last patches
+      of condensation retreating toward the edges, a wide snowy field, bare trees and a pale bright
+      sky now sharp and clear beyond the glass in the upper two thirds of the frame, steel glazing
+      bars forming a grid, a few green leaves at the left edge, clean bright cold daylight.
+    motion_prompt: >-
+      Slow push-in toward the glass, the remaining mist on the panes gently thinning, distant snow
+      drifting across the clear bright field outside.
+    clip_seconds: 6
+    loop_mode: crossfade
+    crossfade_seconds: 1.5
+    seed: 1208
+    seamless: false
+
+  # ───────── 第五幕 沒有玻璃─────────
+  - id: s21-doors-open
+    # 間奏：兩人一起推開溫室大門，風灌進來，雪和枯葉在溫室裡打轉。情緒與亮度的最高點。
+    image_prompt: >-
+      Wide view from inside a greenhouse toward its tall double glass doors standing wide open in
+      the upper centre of the frame, brilliant white snow light pouring in, snow and dry brown
+      leaves swirling in the air across the aisle, plant benches on both sides leading toward the
+      doorway, roof bars converging above, bright high-key winter daylight, glowing haze around the
+      doors.
+    motion_prompt: >-
+      Slow push-in toward the open doors, wind carrying snow and dry leaves drifting slowly through
+      the aisle, bright light glowing.
+    clip_seconds: 6
+    loop_mode: crossfade
+    crossfade_seconds: 1.5
+    seed: 1208
+    seamless: false
+
+  - id: s23-light-on-snow
+    # 尾段：身後的溫室門開著，暖黃的光流到雪地上。亮度開始往深藍收。
+    image_prompt: >-
+      Exterior view of a glass greenhouse at snowy blue dusk, its double doors standing wide open
+      in the upper left of the frame, warm amber light spilling out of the doorway across fresh
+      snow in a long glowing path, cool blue shadows all around, light snowfall, the glass walls
+      softly lit from within, dark blue sky, gentle contrast of warm and cold.
+    motion_prompt: >-
+      Locked-off camera, snow falling slowly through the warm glow from the open doorway, the light
+      steady on the snow.
+    clip_seconds: 6
+    loop_mode: crossfade
+    crossfade_seconds: 1.5
+    seed: 1208
+    seamless: false
+
+  - id: s25-two-figures
+    # 尾段：中間已經沒有玻璃。改成空景：從門內望出去，敞開的門、雪地上兩排腳印一路走到門口，暖光落在雪上。不放人。
+    image_prompt: >-
+      View from inside a greenhouse through its wide open doorway at blue dusk, an empty snowy
+      field outside, two parallel trails of footprints in the snow leading up to the doorway,
+      warm amber light spilling from the doorway across the snow, light snow falling, no people,
+      nobody, empty scene.
+    motion_prompt: >-
+      Locked-off camera, snow falls slowly past the open doorway, faint mist drifts over the
+      snow, the warm light stays steady, nothing else moves.
+    clip_seconds: 6
+    loop_mode: crossfade
+    crossfade_seconds: 1.5
+    seed: 1208
+    seamless: false
+
+  - id: s26-outro-lantern
+    # 尾奏：大遠景，雪中開著門的溫室像一盞燈，純空景，不放人，回到深藍、慢慢淡黑（呼應 s01，可循環延長）。
+    image_prompt: >-
+      Extreme wide shot, deep blue winter night, a small glass greenhouse with its doors open
+      glowing warm amber like a lantern in the upper third of a vast empty snow-covered field,
+      slow falling snow, no people, nobody, empty landscape.
+    motion_prompt: >-
+      Locked-off camera, snow falls slowly, the warm glow of the greenhouse stays steady in the
+      deep blue night, nothing else moves.
+    clip_seconds: 6
+    loop_mode: crossfade
+    crossfade_seconds: 1.5
+    seed: 1258
+    seamless: false

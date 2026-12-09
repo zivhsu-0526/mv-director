@@ -5,7 +5,7 @@
 
 - 文字編碼器 T5-XXL 與 FLUX 用的是同一個，直接重用 models/flux-schnell-nf4/text_encoder_2（NF4）。
 - 用 LTXConditionPipeline：首幀 = 選定的關鍵畫面；`seamless` 時尾幀也用同一張，讓片段天然可循環。
-- 輸出 songs/<id>/clips/<section>.mp4（gen_size、fps 依 song.yaml）＋同名 .json 記錄 seed 與參數。
+- 輸出 songs/<歌曲名字>/clips/<section>.mp4（gen_size、fps 依 song.yaml）＋同名 .json 記錄 seed 與參數。
 - 原則：selected_keyframe 空的段落用第一張候選（先自動出一版，人再決定改不改）。
 """
 
@@ -100,6 +100,17 @@ class LTXV:
         )
         pipe.enable_model_cpu_offload()
         pipe.vae.enable_tiling()
+        # 首幀要先過 VAE 編碼，而 offload 只會在「下一個模型」上場時把「前一個」搬走（T5 → transformer → VAE），
+        # 所以 VAE（2.3GB）會留在顯卡上陪 transformer 跑完整個去雜訊，把用量推過 8GB、
+        # 溢到系統記憶體，每步從幾秒變成十幾到幾十秒。transformer 上場前先把它搬走。
+        vae_hook = next((h for h in getattr(pipe, "_all_hooks", []) if getattr(h, "model", None) is pipe.vae), None)
+
+        def _free_vae(_module, _args):
+            if vae_hook is not None and next(pipe.vae.parameters()).device.type == "cuda":
+                vae_hook.offload()
+                torch.cuda.empty_cache()
+
+        pipe.transformer.register_forward_pre_hook(_free_vae)
         pipe.set_progress_bar_config(disable=True)
         self.pipe = pipe
         self.log(f"pipeline 就緒（{time.time() - t0:.0f}s）")

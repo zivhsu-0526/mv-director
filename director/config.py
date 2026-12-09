@@ -1,8 +1,8 @@
 """讀取與驗證 song.yaml / storyboard.yaml。
 
 設計：
-- `Song` 對應 songs/<id>/song.yaml（手寫輸入），同時提供該首歌各資料夾的路徑。
-- `Storyboard` 對應 songs/<id>/storyboard.yaml（① 產生、可手改）。
+- `Song` 對應 songs/<歌曲名字>/song.yaml（手寫輸入），同時提供該首歌各資料夾的路徑。
+- `Storyboard` 對應 songs/<歌曲名字>/storyboard.yaml（① 產生、可手改）。
   storyboard 可以不存在（例如先用假素材跑 ④⑤），此時每段使用 `SectionPlan` 的預設值。
 """
 
@@ -17,6 +17,7 @@ from typing import Any
 import yaml
 
 LOOP_MODES = ("crossfade", "pingpong", "none")
+TRANSITIONS = ("dissolve", "cut")
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 
@@ -64,6 +65,8 @@ class Section:
     name: str
     lyrics_ref: str | None = None
     mood: str = ""
+    seconds: float | None = None    # 這段在整支影片裡的長度（只有 `mvd film` 用）
+    transition: str = "dissolve"    # 接到下一段的轉場：dissolve | cut（只有 `mvd film` 用）
 
 
 @dataclass(frozen=True)
@@ -74,7 +77,7 @@ class Song:
     style: str
     output: OutputSpec
     sections: tuple[Section, ...]
-    root: Path  # songs/<id>/
+    root: Path  # songs/<歌曲名字>/
 
     # -- 路徑 ---------------------------------------------------------------
     @property
@@ -159,9 +162,9 @@ def parse_song(data: Any, root: Path) -> Song:
 
     song_id = str(_require(data, "id", ctx))
     if not _ID_RE.match(song_id):
-        raise ConfigError(f"{ctx}: id '{song_id}' 只能用小寫英數、'-'、'_'")
+        raise ConfigError(f"{ctx}: 歌曲名字（id）'{song_id}' 只能用小寫英數、'-'、'_'")
     if song_id != root.name:
-        raise ConfigError(f"{ctx}: id '{song_id}' 必須與資料夾名稱 '{root.name}' 一致")
+        raise ConfigError(f"{ctx}: id '{song_id}' 必須和歌曲名字（資料夾名稱 '{root.name}'）一樣")
 
     out_raw = data.get("output") or {}
     if not isinstance(out_raw, dict):
@@ -202,12 +205,22 @@ def parse_song(data: Any, root: Path) -> Song:
             raise ConfigError(f"{sctx}: 段落 id '{sid}' 重複")
         seen.add(sid)
         lyrics_ref = s.get("lyrics_ref")
+        seconds = s.get("seconds")
+        if seconds is not None:
+            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds <= 0:
+                raise ConfigError(f"{sctx}: seconds 必須是大於 0 的數字")
+            seconds = float(seconds)
+        transition = str(s.get("transition", "dissolve"))
+        if transition not in TRANSITIONS:
+            raise ConfigError(f"{sctx}: transition '{transition}' 必須是 {', '.join(TRANSITIONS)}")
         sections.append(
             Section(
                 id=sid,
                 name=str(s.get("name", sid)),
                 lyrics_ref=None if lyrics_ref is None else str(lyrics_ref),
                 mood=str(s.get("mood") or ""),
+                seconds=seconds,
+                transition=transition,
             )
         )
 
@@ -223,7 +236,7 @@ def parse_song(data: Any, root: Path) -> Song:
 
 
 def load_song(song: str | os.PathLike, root: Path | None = None) -> Song:
-    """`song` 可以是歌曲 id（在 <root>/songs/ 下找）或 song.yaml / 歌曲資料夾的路徑。"""
+    """`song` 可以是歌曲名字（在 <root>/songs/ 下找）或 song.yaml / 歌曲資料夾的路徑。"""
     p = Path(song)
     if p.suffix in (".yaml", ".yml") and p.is_file():
         song_dir = p.resolve().parent

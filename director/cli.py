@@ -1,5 +1,7 @@
 """`mvd` 指令入口。
 
+  mvd auto   <song> [--script FILE]     一鍵全自動：MV 腳本 → 分鏡 → 關鍵畫面 → 片段 → loop → 整支影片
+  mvd progress <song> [--watch]         看 auto 的整體完成度與估計剩餘時間（可另開終端機看正在跑的那一次）
   mvd status  [song]                    各首歌每段的 keyframe / clip / loop 狀態
   mvd validate <song>                   檢查 song.yaml 與 storyboard.yaml
   mvd storyboard <song> [--force]       ① 產生 storyboard.yaml 範本（自動化待之後）
@@ -8,6 +10,7 @@
   mvd loop     <song> [--section ..]    ④ 無縫 loop、放大、H.264
   mvd fake     <song> [--section ..]    產生假片段到 clips/，用來測 ④⑤
   mvd build    <song>                   ①→④ 全跑，已存在的輸出自動略過
+  mvd film     <song>                   各段片段補幀放慢到 song.yaml 的 seconds，依 transition 接成一支完整影片
   mvd setlist  [song ..]                產生 player/setlist.json
   mvd play     [--port N]               起本機伺服器並開啟播放器
 
@@ -32,7 +35,7 @@ from .ffmpeg import FFmpegError
 
 
 def _add_song_args(p: argparse.ArgumentParser, *, sections: bool = True, force: bool = True) -> None:
-    p.add_argument("song", help="歌曲 id（songs/<id>/）或 song.yaml 路徑")
+    p.add_argument("song", help="歌曲名字（songs/<歌曲名字>/）或 song.yaml 路徑")
     if sections:
         p.add_argument("--section", "-s", action="append", dest="sections", metavar="ID", help="只處理這些段落（可重複）")
     if force:
@@ -44,6 +47,21 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--version", action="version", version=f"mvd {__version__}")
     ap.add_argument("--root", help="repo 根目錄（預設：MVD_ROOT 或自動偵測）")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("auto", help="一鍵全自動：songs/<歌曲名字>/ 裡的 MV 腳本（.md）→ 分鏡 → 關鍵畫面 → 片段 → loop → 整支影片")
+    p.add_argument("song", help="歌曲名字（songs/<歌曲名字>/ 資料夾，裡面放 MV 腳本）")
+    p.add_argument("--script", help="MV 腳本檔（資料夾裡只有一個 .md 時可省略）")
+    p.add_argument("--redo-storyboard", action="store_true",
+                   help="從腳本重寫分鏡並全部重做；舊的分鏡與素材會移到 songs/<歌曲名字>/_old/<時間>/，不會刪除")
+    p.add_argument("--no-review", action="store_true", help="跳過自動審查（挑圖、檢查片段有沒有露臉）")
+    p.add_argument("--no-claude", action="store_true",
+                   help="完全不使用 Claude Code：分鏡自己寫好（範例在 sample/），不做自動挑圖和檢查")
+    p.add_argument("--count", "-n", type=int, default=4, help="每段關鍵畫面候選張數（預設 4；設 1 最快）")
+
+    p = sub.add_parser("progress", help="auto 的整體完成度與估計剩餘時間")
+    p.add_argument("song", help="歌曲名字")
+    p.add_argument("--count", "-n", type=int, default=4, help="每段關鍵畫面候選張數（和 auto 用的一樣，預設 4）")
+    p.add_argument("--watch", "-w", action="store_true", help="每 5 秒更新一次，直到完成（Ctrl+C 離開）")
 
     p = sub.add_parser("status", help="列出歌曲與各段素材狀態")
     p.add_argument("song", nargs="?")
@@ -79,8 +97,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("build", help="①→④ 全部執行，略過已存在的輸出")
     _add_song_args(p, sections=False)
 
+    p = sub.add_parser("film", help="各段片段補幀放慢到 seconds、依 transition 接成一支完整影片（songs/<歌曲名字>/film.mp4）")
+    _add_song_args(p, sections=False)
+    p.add_argument("--dissolve", type=float, default=1.5, help="溶接秒數（預設 1.5）")
+    p.add_argument("--fade-in", type=float, default=2.0, help="開頭從黑淡入秒數（預設 2）")
+    p.add_argument("--fade-out", type=float, default=5.0, help="結尾淡黑秒數（預設 5）")
+    p.add_argument("--repeat", action="store_true", help="舊做法：不放慢，改用 loop 重複播放填滿每段")
+
     p = sub.add_parser("setlist", help="產生 player/setlist.json")
-    p.add_argument("songs", nargs="*", help="歌曲 id，省略則包含所有有 loop 的歌")
+    p.add_argument("songs", nargs="*", help="歌曲名字，省略則包含所有有 loop 的歌")
 
     p = sub.add_parser("play", help="起本機伺服器並開啟播放器")
     p.add_argument("--port", type=int, default=8765)
@@ -233,6 +258,54 @@ def cmd_build(args) -> int:
     return 0
 
 
+def cmd_auto(args) -> int:
+    from .auto import auto_song
+
+    root = repo_root(args.root)
+    log_path = root / "songs" / args.song / "build.log"
+
+    def log(msg="") -> None:   # 螢幕和 build.log 都留一份，方便事後看哪一步花多久
+        print(msg, flush=True)
+        if log_path.parent.is_dir():
+            with log_path.open("a", encoding="utf-8") as f:
+                f.write(f"{msg}\n")
+
+    auto_song(args.song, root, script=args.script, redo_storyboard=args.redo_storyboard, count=args.count,
+              review=not args.no_review, use_claude=not args.no_claude, log=log)
+    return 0
+
+
+def cmd_progress(args) -> int:
+    import time
+
+    from .progress import song_progress
+
+    song_dir = repo_root(args.root) / "songs" / args.song
+    if not song_dir.is_dir():
+        raise ConfigError(f"找不到 {song_dir}")
+    last = None
+    while True:
+        prog = song_progress(song_dir, args.count)
+        text = prog.table()
+        if text != last:
+            print(text + ("\n" if args.watch else ""), flush=True)
+            last = text
+        if not args.watch or prog.current is None:
+            return 0
+        try:
+            time.sleep(5)
+        except KeyboardInterrupt:
+            return 0
+
+
+def cmd_film(args) -> int:
+    from .film import make_film
+
+    song = load_song(args.song, repo_root(args.root))
+    make_film(song, dissolve=args.dissolve, fade_in=args.fade_in, fade_out=args.fade_out, repeat=args.repeat, force=args.force)
+    return 0
+
+
 def _write_setlist(song_ids, root) -> None:
     from .setlist import write_setlist
 
@@ -313,6 +386,8 @@ class _QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 
 COMMANDS = {
+    "auto": cmd_auto,
+    "progress": cmd_progress,
     "status": cmd_status,
     "validate": cmd_validate,
     "storyboard": cmd_storyboard,
@@ -322,6 +397,7 @@ COMMANDS = {
     "loop": cmd_loop,
     "fake": cmd_fake,
     "build": cmd_build,
+    "film": cmd_film,
     "setlist": cmd_setlist,
     "play": cmd_play,
 }

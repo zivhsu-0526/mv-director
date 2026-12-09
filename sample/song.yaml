@@ -1,0 +1,52 @@
+# song.yaml 範例：一首歌的基本資料、輸出規格和段落時間表。
+# 不使用 Claude Code 時，把這個檔和 storyboard.yaml 複製到 songs/<歌曲 id>/ 後自己改寫。
+#
+# id        必須和資料夾名稱一樣（songs/mysong/ → id: mysong），只能用小寫英數、-、_
+# style     整體風格說明，給人看的備忘；實際送進模型的提示詞寫在 storyboard.yaml
+# output    規格。8GB VRAM 的顯卡請維持 gen_size 和 animate_size 為 [768, 576]
+# sections  段落時間表，順序就是播放順序：
+#   id          段落代號，要和 storyboard.yaml 裡的 id 一一對應
+#   name        顯示在播放器和訊息裡的名稱
+#   seconds     這一段在整支影片裡的長度；全部加起來就是影片總長
+#               （動畫素材是 6 秒，會放慢到這個長度，建議不超過 18）
+#   transition  接到下一段的方式：dissolve（溶接）或 cut（硬切）
+id: mysong
+title: title of the song
+artist: artist name
+style: |
+  核心隱喻：兩個人把感情照顧成一座永遠恆溫的玻璃溫室。玻璃從「保護」變成「隔閡」，最後被打開，讓真正的天氣進來。
+  故事主要用場景、物件、天氣和光線說：成對的澆水壺、手套、腳印暗示兩個人；目前的版本沒有人物段落。
+  人物 A：短黑髮、鐵鏽棕帆布外套的成年人（an adult with short dark hair in a rust-brown canvas jacket）。
+  人物 B：及肩黑髮、燕麥色針織毛衣的成年人（an adult with shoulder-length dark hair in an oatmeal knit sweater）。
+  只拍背影、手部特寫（畫面裡沒有頭）、大遠景的小人影，永遠看不到臉。
+  場景：灰色野地中央的一座玻璃溫室，內外、晝夜、四季天氣。
+  色調：溫室內是過度飽和、不自然的恆溫綠；溫室外是真實的灰、白、枯黃；結尾是雪地深藍加門內流出的暖黃光。
+  亮度曲線：第一～三幕偏暗的冷綠與灰藍（暗部仍保留清楚的亮部輪廓）；第四幕天窗落雪第一次提亮；
+  第五幕開門是最高點；結尾回到深藍、淡黑。
+  構圖：玻璃格線與屋頂斜線往上收，主體與亮點放在畫面上方三分之二或左右兩側，下方中央留給歌手。
+  禁止：文字、招牌、字幕、Logo、正面或側面的臉、兩人並排站在鏡頭前、俯拍人、快速動作、閃爍頻閃。
+output:
+  aspect: "4:3"
+  gen_size: [768, 576]
+  animate_size: [768, 576]
+  final_size: [1440, 1080]
+  fps: 24
+sections:
+  - {id: s01-lantern, name: "01 前奏 野地裡的溫室", seconds: 18, transition: dissolve}
+  - {id: s04-fogged-glass, name: "04 主歌一 起霧的玻璃", seconds: 18, transition: dissolve}
+  - {id: s06-frost, name: "06 預副歌 葉子結霜", seconds: 17, transition: dissolve}
+  - {id: s07-tape, name: "07 預副歌 貼上膠帶", seconds: 17, transition: cut}
+  - {id: s08-memory, name: "08 副歌一 盛夏記憶", seconds: 15, transition: cut}
+  - {id: s09-rain-roof, name: "09 副歌一 雨打玻璃屋頂", seconds: 18, transition: dissolve}
+  - {id: s10-condensation, name: "10 B 段 水氣凝結滑落", seconds: 17, transition: dissolve}
+  - {id: s12-autumn, name: "12 間奏 野地轉黃", seconds: 13, transition: dissolve}
+  - {id: s13-first-snow, name: "13 間奏 初雪", seconds: 13, transition: dissolve}
+  - {id: s14-peeling-tape, name: "14 預副歌二 膠帶翹起", seconds: 17, transition: dissolve}
+  - {id: s17-wilting, name: "17 副歌二 枯萎的盆栽", seconds: 16, transition: dissolve}
+  - {id: s18-gathered, name: "18 副歌二 還活著的移到一起", seconds: 16, transition: dissolve}
+  - {id: s19-skylight-snow, name: "19 副歌二 天窗落下第一片雪", seconds: 18, transition: dissolve}
+  - {id: s20-glass-clearing, name: "20 B 段 玻璃變清", seconds: 18, transition: dissolve}
+  - {id: s21-doors-open, name: "21 間奏 推開大門", seconds: 18, transition: dissolve}
+  - {id: s23-light-on-snow, name: "23 尾段 暖光流到雪地", seconds: 16, transition: dissolve}
+  - {id: s25-two-figures, name: "25 尾段 門外的雪地與腳印", seconds: 17, transition: dissolve}
+  - {id: s26-outro-lantern, name: "26 尾奏 雪中的燈", seconds: 18, transition: dissolve}
